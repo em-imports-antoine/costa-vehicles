@@ -96,7 +96,7 @@ textarea{min-height:80px;resize:vertical}
 <input type="file" id="importIn" accept=".json,application/json" hidden>
 <script>
 'use strict';
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
 const TYPES = [
   {k:'service', l:'Service / oil', e:'🛢️'},
   {k:'repair', l:'Repair', e:'🔧'},
@@ -271,7 +271,7 @@ function vehicle(){
     + kv('Road licence expires', fmtD(v.licence), dueClass(v.licence))
     + kv('VRT due', fmtD(v.vrt), dueClass(v.vrt))
     + kv('Records', String(logs.length))
-    + `</div>${v.notes ? '<div class="hint" style="margin-top:10px;white-space:pre-wrap">' + esc(v.notes) + '</div>' : ''}<div class="row"><button class="btn" id="rep">📄 Full report</button></div></div>`;
+    + `</div>${v.notes ? '<div class="hint" style="margin-top:10px;white-space:pre-wrap">' + esc(v.notes) + '</div>' : ''}<div class="row"><button class="btn" id="rep">📄 Full report</button><button class="btn" id="cal">📅 Add reminders to Calendar</button></div></div>`;
   const al = alertsFor(v);
   if (al.length) h += al.map(a => `<div class="alert ${a.cls}"${a.lid ? ' data-r="' + a.lid + '"' : ''}><span class="d"></span><span class="t">${esc(a.label)}</span><span class="w">${esc(a.when)}</span></div>`).join('');
   const used = TYPES.filter(t => logs.some(l => l.type === t.k));
@@ -282,6 +282,7 @@ function vehicle(){
   h += shown.map(recRow).join('') || '<div class="empty">No records yet.<br>Tap <b>+ Add record</b> to log a repair, service, battery change or anything else.</div>';
   $('#main').innerHTML = h;
   $('#rep').onclick = () => go({name:'report', id:v.id});
+  $('#cal').onclick = () => calendarFile(v);
   document.querySelectorAll('[data-f]').forEach(e => e.onclick = () => { filt = e.dataset.f; render(); });
   document.querySelectorAll('[data-r]').forEach(e => e.onclick = () => go({name:'record', id:e.dataset.r, vid:v.id}));
   const fab = document.createElement('button'); fab.className = 'fab'; fab.textContent = '+ Add record';
@@ -368,7 +369,7 @@ function editVehicle(){
   const fld = (k, l, t = 'text', ex = '') => `<label class="f"><span>${l}</span><input id="v_${k}" type="${t}" value="${esc(v[k])}" ${ex}></label>`;
   $('#main').innerHTML = `<div class="two">${fld('make', 'Make')}${fld('model', 'Model')}</div><div class="two">${fld('plate', 'Number plate')}${fld('year', 'Year', 'text', 'inputmode="numeric"')}</div>
   ${fld('vin', 'Chassis / VIN number')}${fld('km', 'Current mileage (km)', 'text', 'inputmode="numeric"')}
-  <div class="sec">Renewal dates (you get a reminder 30 days before)</div>
+  <div class="sec">Renewal dates (shown in the app 30 days before; use Add reminders to Calendar for a phone alert)</div>
   ${fld('insurance', 'Insurance expiry', 'date')}${fld('licence', 'Road licence expiry', 'date')}${fld('vrt', 'VRT test due', 'date')}
   <label class="f"><span>Notes (tyre size, oil type, battery size…)</span><textarea id="v_notes">${esc(v.notes)}</textarea></label>
   <div class="row"><button class="btn acc" id="sv2" style="flex:1">Save</button></div>
@@ -447,6 +448,34 @@ async function exportAll(){
   const data = {app:'costa-vehicles', version:1, saved:new Date().toISOString(), vehicles:V, logs:L, photos:ph};
   await saveFile(new Blob([JSON.stringify(data)], {type:'application/json'}), 'vehicles-backup-' + today() + '.json');
   localStorage.setItem('cv_lastbackup', today()); if (view.name === 'settings') settings();
+}
+/* Calendar file: the phone's own Calendar then alerts a month before, also when this app is closed */
+function calendarFile(v){
+  const items = [];
+  if (v.insurance) items.push(['insurance', 'Insurance expires', v.insurance]);
+  if (v.licence) items.push(['licence', 'Road licence expires', v.licence]);
+  if (v.vrt) items.push(['vrt', 'VRT test due', v.vrt]);
+  const logs = logsOf(v.id);
+  for (const l of logs) {
+    if (!l.nextDate || days(l.nextDate) < 0) continue;
+    if (logs.some(o => o !== l && o.type === l.type && (o.date || '') > (l.date || ''))) continue;
+    items.push(['r' + l.id, (l.title || (TY[l.type] || TY.other).l) + ' due', l.nextDate]);
+  }
+  if (!items.length) return toast('Tap Edit and set a date first');
+  const x = t => String(t).replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n');
+  const next = d => { const [y, m, dd] = d.split('-').map(Number); const n = new Date(y, m - 1, dd + 1); return n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0'); };
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const name = vName(v) + ' ' + v.plate;
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Costa Vehicles//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  for (const [key, label, date] of items) {
+    const sum = x(name + ': ' + label);
+    out.push('BEGIN:VEVENT', 'UID:' + v.id + '-' + key + '@costa-vehicles', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + date.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + next(date), 'SUMMARY:' + sum, 'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + sum + ' in 30 days', 'TRIGGER:-P29DT15H', 'END:VALARM',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + sum + ' in 7 days', 'TRIGGER:-P6DT15H', 'END:VALARM',
+      'END:VEVENT');
+  }
+  out.push('END:VCALENDAR');
+  saveFile(new Blob([out.join('\r\n') + '\r\n'], {type:'text/calendar'}), (v.plate || 'vehicle').replace(/\s+/g, '') + '-reminders.ics');
 }
 async function saveFile(blob, name){
   const file = new File([blob], name, {type: blob.type});
