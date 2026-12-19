@@ -65,11 +65,21 @@ textarea{min-height:80px;resize:vertical}
 .ph{position:relative;width:84px;height:84px;border-radius:10px;overflow:hidden;background:var(--card2)}
 .ph img{width:100%;height:100%;object-fit:cover;cursor:pointer}
 .ph button{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.65);color:#fff;border:none;border-radius:50%;width:24px;height:24px;font-size:14px;line-height:24px;padding:0;cursor:pointer}
-.addph{width:84px;height:84px;border-radius:10px;border:1px dashed var(--mut);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px;text-align:center;cursor:pointer}
+.att{width:96px;display:flex;flex-direction:column;gap:4px}
+.att .ph{width:96px;height:96px}
+.att select{padding:4px 6px;font-size:12px;border-radius:8px}
+.doc{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;padding:6px;text-align:center}
+.doc b{font-size:26px;line-height:1}
+.doc i{font-style:normal;font-size:11px;color:var(--mut);word-break:break-all;line-height:1.2;max-height:2.4em;overflow:hidden}
+.doc u{text-decoration:none;font-size:10px;font-weight:800;background:var(--acc);color:#04251d;border-radius:4px;padding:1px 5px}
+.addph{width:96px;height:96px;border-radius:10px;border:1px dashed var(--mut);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px;text-align:center;cursor:pointer}
 .fab{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom) + 18px);z-index:6;background:var(--acc);color:#04251d;border:none;border-radius:999px;padding:14px 20px;font-size:16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.4);font-family:inherit;cursor:pointer}
 .hint{font-size:13px;color:var(--mut);line-height:1.45}
 #viewer{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:20;display:none;align-items:center;justify-content:center}
-#viewer img{max-width:100%;max-height:100%}
+#viewer img{max-width:100%;max-height:calc(100% - 70px)}
+#viewer{flex-direction:column;gap:12px;padding:calc(env(safe-area-inset-top) + 10px) 10px calc(env(safe-area-inset-bottom) + 10px)}
+#viewer iframe{width:100%;flex:1;border:none;background:#fff;border-radius:8px}
+#viewer .vb{display:flex;gap:8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 80px);background:#e8eef4;color:#0f1720;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;z-index:30;display:none;max-width:90%;text-align:center}
 /* Report */
 .rep h2{margin:0 0 4px;font-size:22px}
@@ -90,13 +100,13 @@ textarea{min-height:80px;resize:vertical}
 <body>
 <header id="hdr"></header>
 <main id="main"></main>
-<div id="viewer"><img alt=""></div>
+<div id="viewer"></div>
 <div id="toast"></div>
-<input type="file" id="photoIn" accept="image/*" multiple hidden>
+<input type="file" id="photoIn" accept="image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.txt,.heic" multiple hidden>
 <input type="file" id="importIn" accept=".json,application/json" hidden>
 <script>
 'use strict';
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 const TYPES = [
   {k:'service', l:'Service / oil', e:'🛢️'},
   {k:'repair', l:'Repair', e:'🔧'},
@@ -290,8 +300,8 @@ function vehicle(){
 }
 function recRow(l){
   const t = TY[l.type] || TY.other;
-  const s = [fmtD(l.date), l.km ? fmtKm(l.km) : '', l.garage, (l.photos || []).length ? '📷 ' + l.photos.length : ''].filter(Boolean).join(' · ');
-  return `<div class="rec" data-r="${l.id}"><div class="em">${t.e}</div><div class="t"><div class="h"><span>${esc(l.title || t.l)}</span><span>${esc(fmtEur(l.cost))}</span></div><div class="s">${esc(s)}${l.notes ? '<br>' + esc(l.notes.length > 120 ? l.notes.slice(0, 120) + '…' : l.notes) : ''}${l.nextDate || l.nextKm ? '<br>⏰ Next: ' + esc([fmtD(l.nextDate), fmtKm(l.nextKm)].filter(Boolean).join(' or ')) : ''}</div></div></div>`;
+  const s = [fmtD(l.date), l.km ? fmtKm(l.km) : '', l.garage, (l.photos || []).length ? '📎 ' + l.photos.length : ''].filter(Boolean).join(' · ');
+  return `<div class="rec" data-r="${l.id}"><div class="em">${t.e}</div><div class="t"><div class="h"><span>${esc(l.title || t.l)}</span><span>${esc(fmtEur(l.cost))}</span></div><div class="s">${esc(s)}${l.notes ? '<br>' + esc(l.notes.length > 120 ? l.notes.slice(0, 120) + '…' : l.notes) : ''}${l.guarantee ? '<br>🛡️ ' + (days(l.guarantee) < 0 ? 'Guarantee ended ' : 'Guarantee until ') + esc(fmtD(l.guarantee)) : ''}${l.nextDate || l.nextKm ? '<br>⏰ Next: ' + esc([fmtD(l.nextDate), fmtKm(l.nextKm)].filter(Boolean).join(' or ')) : ''}</div></div></div>`;
 }
 
 /* Record form */
@@ -299,7 +309,7 @@ let draftPhotos = [];
 async function record(){
   const existing = view.id ? L.find(l => l.id === view.id) : null;
   const v = V.find(x => x.id === (existing ? existing.vid : view.vid)); if (!v) return home();
-  const r = existing ? {...existing} : {type:'repair', date:today(), km:'', title:'', cost:'', garage:'', notes:'', nextDate:'', nextKm:'', photos:[]};
+  const r = existing ? {...existing} : {type:'repair', date:today(), km:'', title:'', cost:'', garage:'', notes:'', nextDate:'', nextKm:'', guarantee:'', photos:[]};
   if (!view.keep) { draftPhotos = []; for (const pid of r.photos || []) { const p = await get('photos', pid); if (p) draftPhotos.push(p); } view.keep = true; }
   hdr(existing ? 'Edit record' : 'New record', backBtn, '<button class="ico" id="sv">Save</button>');
   let h = `<div class="hint" style="margin:0 2px 12px">${esc(vName(v))} · <span class="plate" style="font-size:12px;padding:1px 6px">${esc(v.plate)}</span></div>
@@ -314,7 +324,10 @@ async function record(){
   <div class="two"><label class="f"><span>Next due date</span><input type="date" id="f_nd" value="${esc(r.nextDate)}"></label>
   <label class="f"><span>Next due at (km)</span><input id="f_nk" inputmode="numeric" value="${esc(r.nextKm)}"></label></div>
   <div class="row" style="margin-top:-4px">${[['+6 mo', 6], ['+1 yr', 12], ['+2 yr', 24]].map(([l, m]) => `<button class="btn sm" data-m="${m}">${l}</button>`).join('')}${[5000, 10000, 15000].map(k => `<button class="btn sm" data-k="${k}">+${k / 1000}k km</button>`).join('')}</div>
-  <div class="sec">Photos (receipts, parts)</div><div class="photos" id="phs"></div>
+  <div class="sec">Guarantee (optional)</div>
+  <label class="f"><span>Guarantee / warranty until</span><input type="date" id="f_gu" value="${esc(r.guarantee || '')}"></label>
+  <div class="row" style="margin-top:-4px">${[1, 2, 3, 5].map(y => `<button class="btn sm" data-g="${y}">+${y} yr</button>`).join('')}</div>
+  <div class="sec">Receipts &amp; documents</div><div class="hint" style="margin:-2px 2px 8px">Take a photo of a receipt or guarantee card, or add a PDF or other file. Add as many as you like.</div><div class="photos" id="phs"></div>
   <div class="row" style="margin-top:24px"><button class="btn acc" id="sv2" style="flex:1">Save record</button></div>
   ${existing ? '<div class="row"><button class="btn red" id="dl" style="flex:1">Delete record</button></div>' : ''}`;
   $('#main').innerHTML = h;
@@ -322,11 +335,12 @@ async function record(){
   document.querySelectorAll('[data-t]').forEach(e => e.onclick = () => { type = e.dataset.t; document.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === e)); });
   document.querySelectorAll('[data-m]').forEach(e => e.onclick = () => { const base = $('#f_date').value || today(); const [y, m, d] = base.split('-').map(Number); const n = new Date(y, m - 1 + (+e.dataset.m), d); $('#f_nd').value = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); });
   document.querySelectorAll('[data-k]').forEach(e => e.onclick = () => { const base = num($('#f_km').value) || curKm(v); if (!base) return toast('Enter the mileage first'); $('#f_nk').value = Math.round(base + (+e.dataset.k)); });
+  document.querySelectorAll('[data-g]').forEach(e => e.onclick = () => { const base = $('#f_date').value || today(); const [y, m, d] = base.split('-').map(Number); const n = new Date(y + (+e.dataset.g), m - 1, d); $('#f_gu').value = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); });
   drawPhotos();
   const save = async () => {
     const rec = {...r, id: existing ? existing.id : uid(), vid: v.id, type,
       title: $('#f_title').value.trim(), date: $('#f_date').value || today(), km: $('#f_km').value.trim(), cost: $('#f_cost').value.trim().replace(',', '.'),
-      garage: $('#f_garage').value.trim(), notes: $('#f_notes').value.trim(), nextDate: $('#f_nd').value, nextKm: $('#f_nk').value.trim(),
+      garage: $('#f_garage').value.trim(), notes: $('#f_notes').value.trim(), nextDate: $('#f_nd').value, nextKm: $('#f_nk').value.trim(), guarantee: $('#f_gu').value,
       created: existing ? existing.created : Date.now(), updated: Date.now()};
     const keepIds = new Set(draftPhotos.map(p => p.id));
     for (const pid of r.photos || []) if (!keepIds.has(pid)) await del('photos', pid);
@@ -342,25 +356,46 @@ async function record(){
     await del('logs', existing.id); await load(); toast('Deleted'); back();
   };
 }
+const LABELS = ['Receipt', 'Invoice', 'Guarantee', 'Photo', 'Other'];
+const isImg = p => !p.mime || p.mime.startsWith('image/');
+const extOf = p => ((p.name || '').split('.').pop() || 'file').slice(0, 5).toUpperCase();
 function drawPhotos(){
   const box = $('#phs'); if (!box) return;
-  box.innerHTML = draftPhotos.map((p, i) => `<div class="ph"><img data-i="${i}" src="${URL.createObjectURL(p.blob)}"><button data-x="${i}">✕</button></div>`).join('') + '<div class="addph" id="addph">＋<br>Photo</div>';
-  box.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { draftPhotos.splice(+b.dataset.x, 1); drawPhotos(); });
-  box.querySelectorAll('img').forEach(im => im.onclick = () => showImg(im.src));
+  box.innerHTML = draftPhotos.map((p, i) => `<div class="att"><div class="ph">${isImg(p) ? `<img data-o="${i}" src="${URL.createObjectURL(p.blob)}">` : `<div class="doc" data-o="${i}"><b>📄</b><u>${esc(extOf(p))}</u><i>${esc(p.name || 'Document')}</i></div>`}<button data-x="${i}">✕</button></div><select data-l="${i}">${LABELS.map(l => `<option${(p.label || 'Receipt') === l ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`).join('') + '<div class="addph" id="addph">＋<br>Add photo<br>or file</div>';
+  box.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { if (!confirm('Remove this attachment?')) return; draftPhotos.splice(+b.dataset.x, 1); drawPhotos(); });
+  box.querySelectorAll('[data-l]').forEach(sl => sl.onchange = () => { draftPhotos[+sl.dataset.l].label = sl.value; });
+  box.querySelectorAll('[data-o]').forEach(el => el.onclick = () => openAtt(draftPhotos[+el.dataset.o]));
   $('#addph').onclick = () => $('#photoIn').click();
 }
 $('#photoIn').onchange = async e => {
-  for (const f of e.target.files) { try { draftPhotos.push({id:uid(), blob: await shrink(f)}); } catch (err) { toast('Could not read that photo'); } }
+  for (const f of e.target.files) {
+    try {
+      const img = f.type.startsWith('image/') && !/heic|heif/i.test(f.type);
+      if (!img && f.size > 15 * 1024 * 1024) { toast(f.name + ' is too big (max 15 MB)'); continue; }
+      const blob = img ? await shrink(f) : f;
+      draftPhotos.push({id:uid(), blob, name: img ? (f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg' : f.name, mime: img ? 'image/jpeg' : (f.type || 'application/octet-stream'), label:'Receipt', added: Date.now()});
+    } catch (err) { toast('Could not read ' + (f.name || 'that file')); }
+  }
   e.target.value = ''; drawPhotos();
 };
 function shrink(file){
   return new Promise((res, rej) => {
     const img = new Image(); const u = URL.createObjectURL(file);
-    img.onload = () => { const m = 1400, s = Math.min(1, m / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => b ? res(b) : rej(), 'image/jpeg', 0.75); };
+    img.onload = () => { const m = 2000, s = Math.min(1, m / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => b ? res(b) : rej(), 'image/jpeg', 0.8); };
     img.onerror = rej; img.src = u;
   });
 }
-function showImg(src){ const v = $('#viewer'); v.querySelector('img').src = src; v.style.display = 'flex'; v.onclick = () => v.style.display = 'none'; }
+function openAtt(p){
+  const v = $('#viewer'), u = URL.createObjectURL(p.blob), pdf = /pdf/i.test(p.mime || '');
+  const name = p.name || ((p.label || 'attachment') + (isImg(p) ? '.jpg' : ''));
+  v.innerHTML = (isImg(p) ? `<img src="${u}" alt="">` : pdf ? `<iframe src="${u}"></iframe>` : `<div class="empty" style="color:#fff">📄 ${esc(name)}<br>Tap Open to view it in another app.</div>`)
+    + '<div class="vb"><button class="btn acc" id="vOpen">Open / Share</button><button class="btn" id="vClose">Close</button></div>';
+  v.style.display = 'flex';
+  const close = () => { v.style.display = 'none'; v.innerHTML = ''; URL.revokeObjectURL(u); };
+  $('#vClose').onclick = close;
+  v.onclick = e => { if (e.target === v || e.target.tagName === 'IMG') close(); };
+  $('#vOpen').onclick = () => saveFile(new Blob([p.blob], {type: p.mime || p.blob.type || 'application/octet-stream'}), name);
+}
 
 /* Edit vehicle */
 function editVehicle(){
@@ -419,8 +454,8 @@ function report(){
   };
   $('#csv').onclick = () => {
     const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
-    const rows = [['Vehicle', 'Plate', 'Date', 'Type', 'What was done', 'km', 'Cost EUR', 'Garage', 'Notes', 'Next due date', 'Next due km']]
-      .concat(logs.map(l => [vName(v), v.plate, l.date, (TY[l.type] || TY.other).l, l.title, l.km, l.cost, l.garage, l.notes, l.nextDate, l.nextKm]));
+    const rows = [['Vehicle', 'Plate', 'Date', 'Type', 'What was done', 'km', 'Cost EUR', 'Garage', 'Notes', 'Next due date', 'Next due km', 'Guarantee until', 'Attachments']]
+      .concat(logs.map(l => [vName(v), v.plate, l.date, (TY[l.type] || TY.other).l, l.title, l.km, l.cost, l.garage, l.notes, l.nextDate, l.nextKm, l.guarantee || '', (l.photos || []).length]));
     saveFile(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], {type:'text/csv'}), (v.plate || vName(v)).replace(/\s+/g, '') + '-report.csv');
   };
 }
@@ -431,7 +466,7 @@ function settings(){
   $('#main').innerHTML = `<div class="sec">Vehicles</div>
   <div class="card"><div class="row" style="margin:0"><button class="btn" id="addv">+ Add a vehicle</button></div><div class="hint" style="margin-top:8px">To change a vehicle's details or renewal dates, open it and tap Edit.</div></div>
   <div class="sec">Backup</div>
-  <div class="card"><div class="hint">Your records are saved on this phone only. Make a backup now and then (it includes photos) and keep it in Files, iCloud, Google Drive or email it to yourself. You can restore it here, also on a new phone.</div>
+  <div class="card"><div class="hint">Your records are saved on this phone only. Make a backup now and then (it includes photos, receipts and documents) and keep it in Files, iCloud, Google Drive or email it to yourself. You can restore it here, also on a new phone.</div>
   <div class="row"><button class="btn acc" id="exp">Save backup</button><button class="btn" id="imp">Restore from backup</button></div>
   <div class="hint" id="lastbk"></div></div>
   <div class="sec">About</div>
@@ -444,7 +479,7 @@ function settings(){
 const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
 async function exportAll(){
   const photos = await all('photos'); const ph = [];
-  for (const p of photos) ph.push({id:p.id, data: await b64(p.blob)});
+  for (const p of photos) ph.push({id:p.id, name:p.name, mime:p.mime, label:p.label, added:p.added, data: await b64(p.blob)});
   const data = {app:'costa-vehicles', version:1, saved:new Date().toISOString(), vehicles:V, logs:L, photos:ph};
   await saveFile(new Blob([JSON.stringify(data)], {type:'application/json'}), 'vehicles-backup-' + today() + '.json');
   localStorage.setItem('cv_lastbackup', today()); if (view.name === 'settings') settings();
@@ -490,7 +525,7 @@ $('#importIn').onchange = async e => {
   for (const s of ['vehicles', 'logs', 'photos']) await tx(s, 'readwrite', st => st.clear());
   for (const v of d.vehicles) await put('vehicles', v);
   for (const l of d.logs || []) await put('logs', l);
-  for (const p of d.photos || []) { const blob = await (await fetch(p.data)).blob(); await put('photos', {id:p.id, blob}); }
+  for (const p of d.photos || []) { const blob = await (await fetch(p.data)).blob(); const {data, ...meta} = p; await put('photos', {...meta, blob}); }
   await load(); stack.length = 0; view = {name:'home'}; render(); toast('Backup restored');
 };
 
