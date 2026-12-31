@@ -106,7 +106,7 @@ textarea{min-height:80px;resize:vertical}
 <input type="file" id="importIn" accept=".json,application/json" hidden>
 <script>
 'use strict';
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const TYPES = [
   {k:'service', l:'Service / oil', e:'🛢️'},
   {k:'repair', l:'Repair', e:'🔧'},
@@ -465,6 +465,9 @@ function settings(){
   hdr('Settings', backBtn, '');
   $('#main').innerHTML = `<div class="sec">Vehicles</div>
   <div class="card"><div class="row" style="margin:0"><button class="btn" id="addv">+ Add a vehicle</button></div><div class="hint" style="margin-top:8px">To change a vehicle's details or renewal dates, open it and tap Edit.</div></div>
+  <div class="sec">Update file</div>
+  <div class="card"><div class="hint">Add details from an update file, for example dates read from a photo of a VRT disc. It only adds to what is here and shows you the changes first.</div>
+  <div class="row"><button class="btn" id="upd">Open update file</button></div></div>
   <div class="sec">Backup</div>
   <div class="card"><div class="hint">Your records are saved on this phone only. Make a backup now and then (it includes photos, receipts and documents) and keep it in Files, iCloud, Google Drive or email it to yourself. You can restore it here, also on a new phone.</div>
   <div class="row"><button class="btn acc" id="exp">Save backup</button><button class="btn" id="imp">Restore from backup</button></div>
@@ -475,6 +478,7 @@ function settings(){
   $('#addv').onclick = () => go({name:'editVehicle'});
   $('#exp').onclick = exportAll;
   $('#imp').onclick = () => $('#importIn').click();
+  $('#upd').onclick = () => $('#importIn').click();
 }
 const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
 async function exportAll(){
@@ -517,10 +521,45 @@ async function saveFile(blob, name){
   if (navigator.canShare && navigator.canShare({files:[file]})) { try { await navigator.share({files:[file], title:name}); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+/* Update file: adds to the vehicles already here (matched by plate), never clears anything. Opening it twice adds nothing twice. */
+async function applyUpdate(d){
+  const FIELDS = {year:'Year', vin:'VIN', km:'Mileage', insurance:'Insurance expires', licence:'Road licence expires', vrt:'VRT due'};
+  const norm = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+  const show = (k, x) => /^\d{4}-\d\d-\d\d$/.test(x) ? fmtD(x) : x;
+  const cars = [], recs = [], lines = [], missing = [];
+  for (const it of d.items) {
+    const old = V.find(x => norm(x.plate) === norm(it.plate));
+    if (!old) { missing.push(it.plate); continue; }
+    const v = {...old}, ch = [];
+    for (const k in FIELDS) {
+      const val = String((it.set || {})[k] ?? '').trim();
+      if (!val || val === v[k]) continue;
+      ch.push(FIELDS[k] + ': ' + show(k, val) + (v[k] ? ' (now ' + show(k, v[k]) + ')' : '')); v[k] = val;
+    }
+    if (ch.length) cars.push(v);
+    for (const l of it.logs || []) {
+      if (!l.id || L.some(o => o.id === l.id)) continue;
+      recs.push({km:'', cost:'', garage:'', notes:'', nextDate:'', nextKm:'', guarantee:'', photos:[], ...l, vid:v.id, created:Date.now(), updated:Date.now()});
+      ch.push('New record: ' + l.title);
+    }
+    if (ch.length) lines.push(vName(v) + ' ' + v.plate + '\n' + ch.map(c => '• ' + c).join('\n'));
+  }
+  const miss = missing.length ? 'Not found in the app: ' + missing.join(', ') : '';
+  if (!lines.length) return toast(miss || 'Already added, nothing to change');
+  if (!confirm('Add this to the app?\n\n' + lines.concat(miss || []).join('\n\n'))) return;
+  try {
+    const want = new Set(recs.flatMap(l => l.photos));
+    for (const p of (d.photos || []).filter(p => want.has(p.id))) { const blob = await (await fetch(p.data)).blob(); const {data, ...meta} = p; await put('photos', {...meta, blob}); }
+    for (const l of recs) await put('logs', l);
+    for (const v of cars) await put('vehicles', v);
+  } catch (e) { await load(); return toast('Could not add everything, please try again'); }
+  await load(); stack.length = 0; view = {name:'home'}; render(); toast('Added');
+}
 $('#importIn').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let d; try { d = JSON.parse(await f.text()); } catch (err) { return toast('That file is not a backup'); }
-  if (d.app !== 'costa-vehicles' || !Array.isArray(d.vehicles)) return toast('That file is not a backup from this app');
+  if (d && d.app === 'costa-vehicles' && d.type === 'update' && Array.isArray(d.items)) return applyUpdate(d);
+  if (!d || d.app !== 'costa-vehicles' || !Array.isArray(d.vehicles)) return toast('That file is not a backup from this app');
   if (!confirm('Restore this backup from ' + new Date(d.saved).toLocaleDateString('en-GB') + '? It replaces everything now in the app (' + d.vehicles.length + ' vehicles, ' + (d.logs || []).length + ' records).')) return;
   for (const s of ['vehicles', 'logs', 'photos']) await tx(s, 'readwrite', st => st.clear());
   for (const v of d.vehicles) await put('vehicles', v);
